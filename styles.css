@@ -549,6 +549,18 @@ body.exam-mode #view-quiz .quiz-submit:empty { display: none; }
 }
 .listen-card__text .zh { color: var(--muted); }
 
+/* 구술 문항 읽어 주기 — 문제 바로 아래 한 줄.
+   듣고 말하기 재생기(.listen-card)가 있는 카드에는 내지 않으므로 재생 단추가
+   한 카드에 둘 생기는 일은 없다. 손가락으로 누르는 자리라 높이를 40px 로 잡는다. */
+.q-speak-row { margin: 0 0 12px; }
+.q-speak {
+  min-height: 40px; padding: 10px 16px;
+  border: 1px solid var(--copper-line); border-radius: var(--radius-md); background: var(--copper-bg);
+  font-size: .88rem; font-weight: 700; font-family: var(--font-ko); color: var(--copper); cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.q-speak:hover { background: var(--copper); border-color: var(--copper); color: #fff; }
+
 /* ===== 오답노트 카드 — 답을 가리고 그 자리에서 다시 풀기 ===== */
 .wrong-card .wrong-meta { justify-content: space-between; }
 .wrong-meta__badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
