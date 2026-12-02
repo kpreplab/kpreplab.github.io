@@ -2487,6 +2487,14 @@ function renderQuestion() {
   lc.classList.toggle('hidden', !hasListen(q));
   if (hasListen(q)) { lc.innerHTML = listenCardHtml(q); wireListen(lc, q); }
 
+  /* 구술 문항 읽어 주기 — 대본이 있는 문항은 바로 위 재생기가 맡으므로 건너뛴다.
+     문항을 넘길 때마다 다시 그리므로 단추 글자('다시 듣기')도 함께 되돌아간다.
+     소리는 위의 stopSpeak() 가 이미 끊었다. */
+  const qs = $('qSpeakRow');
+  qs.innerHTML = hasListen(q) ? '' : qSpeakHtml(q);
+  qs.classList.toggle('hidden', !qs.innerHTML);
+  if (qs.innerHTML) wireQSpeak(qs, q);
+
   // E: 원고지 작성법 카드 — 종합평가(nat/perm) 작문 문항에서만(사전평가는 단답형이라 무관)
   const wg = $('wongojiCard');
   const showWongoji = q.type === 'writing' && (activeExam === 'nat' || activeExam === 'perm');
@@ -3217,7 +3225,14 @@ function wrongSelfCard(q) {
     <div class="review-item__q">${isOral ? '🗣️' : '✍️'} ${questionHtml(q, false)}</div>
     ${qSpeakHtml(q)}
     ${isOral ? '' : `<textarea class="wrong-card__write" placeholder="${t('writing.draftPh')}"></textarea>`}
-    <div class="sg-noauto">${t('sg.noAuto')}</div>
+    ${isOral
+      /* 구술 카드에는 '채점 자료가 없으니 적고 나서 스스로 매기라' 는 안내를 띄우지 않는다.
+         구술은 원래 적는 칸이 없고 자동 채점이 있어 본 적도 없다 — 그 문구는 자료가
+         빠진 작문을 가리키는 말이다. 2026-12-02 에 구술이 오답 노트에 들어오기 시작하면서
+         눈에 띄었다. reviewItem 은 이미 `sgMode && !isOral` 로 같게 걸러 두고 있었다.
+         대신 연습 카드와 같은 '가리고 말하기' 안내를 둔다. */
+      ? `<div class="oral-recite">${t('oral.recite')}</div>`
+      : `<div class="sg-noauto">${t('sg.noAuto')}</div>`}
     <div class="sg-grade"><span class="sg-grade__label">${t('sg.head')}</span><div class="sg-btns">` +
       lv.map(([f, k]) => `<button type="button" class="sg-btn" data-frac="${f}">${t(k)}</button>`).join('') +
     `</div></div>
@@ -3721,11 +3736,21 @@ function renderWriting() {
       const hideLbl = isOralMode ? t('oral.hideModel') : t('model.hide');
       mtg.addEventListener('click', () => { md.classList.toggle('hidden'); mtg.textContent = md.classList.contains('hidden') ? showLbl : hideLbl; });
     }
-    // A6: 자가확인 3버튼 → 통계에 기록
+    /* A6: 자가확인 3버튼 → 학습 통계 + 오답 노트.
+       2026-12-02 사용자 결정으로 구술도 오답 노트에 넣는다(아래 applyMockGrade 주석 참조).
+       여기는 단추를 몇 번이고 다시 누를 수 있는 자리다. 그대로 두면 '부족' 을 세 번
+       누른 것이 틀린 횟수 3 이 되고 홈 뱃지까지 부풀린다. 그래서 모의고사 결과 화면
+       (applyMockGrade)과 같은 방식으로, 누르기 직전의 원장을 떠 두었다가 생각을
+       바꾸면 떠 둔 것으로 되돌린 뒤 새 평가를 적용한다. */
+    let prevGrade = null;
     card.querySelectorAll('.oral-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const frac = parseFloat(btn.dataset.frac);
+        if (prevGrade && prevGrade.frac === frac) return;   // 같은 단추를 또 눌렀다
+        if (prevGrade) { unrecordSelfGrade(q, prevGrade.frac); wrongRestore(q.id, prevGrade.snap); }
+        prevGrade = { frac, snap: wrongSnap(q.id) };
         card.querySelectorAll('.oral-btn').forEach((b) => b.classList.toggle('is-on', b === btn));
-        recordSelfGrade(q, parseFloat(btn.dataset.frac));
+        recordWriting(q, frac);
         toast(t('oral.saved'));
       });
     });
@@ -3735,7 +3760,8 @@ function renderWriting() {
 /* A6: 구술 자가확인·작문 채점 결과를 통계에 기록
    (잘함=정답, 보통=반영 부분정답, 부족=오답 취급). 영역은 q.category 를 따르므로
    작문 문항은 '작문' 에, 구술 문항은 '구술' 에 쌓인다. */
-/* 작문 채점 결과를 남긴다 — 학습 통계와 오답 노트 둘 다.
+/* 작문·구술 채점 결과를 남긴다 — 학습 통계와 오답 노트 둘 다.
+   (구술이 여기로 들어온 것은 2026-12-02 부터다. applyMockGrade 주석 참조.)
    2026-11-05. 사용자 물음: "작문은 틀려도 왜 안 틀린 걸로 치나."
    그때까지 틀린 작문은 어디에도 쌓이지 않았다. 객관식은 틀리면 오답 노트에 들어가
    다시 풀 수 있는데 작문은 들어가지 않아 다시 볼 방법이 없었고, 모의고사에서 쓴
@@ -3778,12 +3804,17 @@ function unrecordSelfGrade(q, frac) {
   if (c) { c.t = Math.max(0, c.t - 1); if (ok) c.c = Math.max(0, c.c - 1); }
   save(ekey(K.stats), s);
 }
-/* 작문은 통계와 오답 노트 둘 다, 구술은 통계만 올린다.
-   구술은 보기를 골라 다시 푸는 꼴이 아니라 오답 노트에 넣어도 읽어 보는 카드밖에
-   되지 않는다. 통계에는 넣는다 — 자가채점도 엄연히 푼 것이다. */
+/* 작문도 구술도 통계와 오답 노트 둘 다에 올린다.
+   2026-11 까지는 구술을 통계에만 넣었다. 그때 적어 둔 까닭은 "구술은 보기를 골라 다시
+   푸는 꼴이 아니라 오답 노트에 넣어도 읽어 보는 카드밖에 되지 않는다" 였는데,
+   2026-12-02 에 구술 카드에 읽어 주기 단추(.q-speak)가 생기면서 그 까닭이 없어졌다 —
+   이제 오답 노트의 구술 카드에서 문제를 듣고, 소리 내어 다시 답하고, 스스로 평가까지
+   할 수 있다. 사용자에게 물어 "구술도 넣는다" 로 정했다.
+   졸업 규칙은 작문과 같다(removeWrong: 연속 2회 잘함이면 원장에서 빠진다).
+   오답 '다시 풀기' 시험에는 여전히 안 들어간다 — wrongQuizList() 가 객관식만 거른다. */
 function applyMockGrade(q, frac) {
   if (!q) return;
-  const keepsLedger = q.type === 'writing';
+  const keepsLedger = q.type === 'writing' || q.type === 'oral';
   const prev = mockGradeSnap[q.id];
   if (prev) {
     if (prev.frac === frac) return;          // 같은 단추를 또 눌렀다
