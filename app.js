@@ -1305,10 +1305,11 @@ function isHardQ(q) {
    경제 1)이 걸린다. 영역 카드는 0개인 영역에 키를 만들지 않으므로 저절로 숨는다.
    2026-10-26 사전평가에서 필기 57/75 를 받은 사용자가 "시간이 모자랐다" 고 했다.
    긴 지문만 따로 몰아 푸는 자리가 필요하다. */
-function diffMode() { const v = ls(ekey(K.diff), 'all'); return (v === 'hard' || v === 'easy' || v === 'long') ? v : 'all'; }
+function diffMode() { const v = ls(ekey(K.diff), 'all'); return (v === 'hard' || v === 'easy' || v === 'long' || (v === 'advanced' && activeExam !== 'pre')) ? v : 'all'; }
 function setDiffMode(v) { save(ekey(K.diff), v); }
 function byDiff(list) {
   const m = diffMode();
+  if (m === 'advanced') return list.filter(q => q.practiceLevel === 'advanced');
   if (m === 'all') return list;
   if (m === 'long') return list.filter((q) => qLen(q) >= LONG_Q);
   return list.filter((q) => (m === 'hard' ? isHardQ(q) : !isHardQ(q)));
@@ -1319,8 +1320,15 @@ function renderDiffSeg() {
   const seg = $('diffSeg');
   if (!seg) return;
   const cur = diffMode();
-  seg.innerHTML = ['all', 'hard', 'easy', 'long'].map((m) =>
-    `<button class="seg__btn${m === cur ? ' seg__btn--active' : ''}" data-diff="${m}">${t('diff.' + m)}</button>`).join('');
+  const advanced = {
+    ko: ['강화 훈련', '추론과 비슷한 선택지 구별을 연습하는 강화 문항입니다.'],
+    zh: ['强化训练', '集中练习间接推理、同义改写和相近选项辨析。'],
+    vi: ['Luyện nâng cao', 'Luyện suy luận, diễn đạt lại và phân biệt lựa chọn gần nhau.'],
+    th: ['ฝึกขั้นสูง', 'ฝึกอนุมาน ถอดความ และแยกตัวเลือกใกล้เคียง']
+  }[LANG] || ['강화 훈련', '추론과 비슷한 선택지 구별을 연습하는 강화 문항입니다.'];
+  const modes = ['all', 'hard', 'easy', 'long'].concat(activeExam === 'pre' ? [] : ['advanced']);
+  seg.innerHTML = modes.map((m) =>
+    `<button class="seg__btn${m === cur ? ' seg__btn--active' : ''}" data-diff="${m}">${m === 'advanced' ? advanced[0] : t('diff.' + m)}</button>`).join('');
   seg.querySelectorAll('[data-diff]').forEach((b) => {
     b.addEventListener('click', () => {
       const m = b.dataset.diff;
@@ -1335,7 +1343,7 @@ function renderDiffSeg() {
   const hint = $('diffHint');
   if (hint) {
     hint.textContent = cur === 'hard' ? t('diff.hint') : cur === 'easy' ? t('diff.hintEasy')
-                     : cur === 'long' ? t('diff.hintLong') : '';
+                     : cur === 'long' ? t('diff.hintLong') : cur === 'advanced' ? advanced[1] : '';
     hint.classList.toggle('hidden', cur === 'all');
   }
 }
@@ -1908,16 +1916,29 @@ function pickWriting(n, source) {
    이 앱 사용자는 2026-10-26 사전평가 구술에서 25점 만점에 7.5점을 받았다.
    구술이 가장 크게 점수를 잃는 자리라, 형식만이라도 실제와 맞춰 둔다. */
 function pickOralComp(n, pool, recent, of) {
-  const quota = { explain: 2, talk: 2, converse: 1 };
   const picked = [];
+  // Book-based practice: keep two comprehension questions on the same passage.
+  // Use only the eligible pool supplied by the current exam (including its tier filter).
+  const groups = new Map();
+  for (const q of pool.filter(q => q.otype === 'passage')) {
+    const parts = String(q.q || '').split(/<br\s*\/?>(?:\s*<br\s*\/?>)+/i);
+    if (parts.length < 2) continue;
+    const key = parts.slice(0, -1).join('<br><br>').replace(/\s+/g, ' ').trim();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(q);
+  }
+  const pairs = shuffle([...groups.values()].filter(g => new Set(g.map(q => q.id)).size >= 2));
+  pairs.sort((a, b) => a.filter(q => recent.has(q.id)).length - b.filter(q => recent.has(q.id)).length);
+  if (n >= 2 && pairs.length) picked.push(...pairs[0].slice(0, 2));
+  const quota = picked.length ? { explain: 1, talk: 1, converse: 1 } : { explain: 2, talk: 2, converse: 1 };
   ['explain', 'talk', 'converse'].forEach((t) => picked.push(...of(t).slice(0, quota[t])));
   if (picked.length < n) {
     const got = new Set(picked.map((q) => q.id));
     // 모자라면 채우되 면접식 단답은 끝까지 넣지 않는다
     picked.push(...freshFirst(pool.filter((q) => !got.has(q.id) && q.otype !== 'quiz'), recent).slice(0, n - picked.length));
   }
-  // 실제 시험 차례: 설명하기 → 말하기 → 대화하기
-  const rank = { explain: 0, talk: 1, converse: 2, passage: 3 };
+  // Practice sequence: shared passage first, followed by independent oral questions.
+  const rank = { passage: 0, explain: 1, talk: 2, converse: 3 };
   return picked.slice(0, n).sort((a, b) => (rank[a.otype] ?? 9) - (rank[b.otype] ?? 9));
 }
 function pickOral(n, source) {
@@ -2667,6 +2688,16 @@ function wsScorePre(q, text) {
   if (!acc.length) return null;                       // 채점 데이터 없음 → 자가채점 유지
   const norm = wsNorm(text);   // 이름을 t 로 두면 i18n 함수 t() 를 가린다
   if (!norm) return { frac: 0, why: 'empty', matched: '' };
+  // New contextual blanks use exact answers or a complete permitted answer sentence.
+  // Keep the legacy substring behavior for older questions.
+  if (q.matchMode === 'exactBlank') {
+    const matches = (answer) => norm === wsNorm(answer) ||
+      (q.answerFrames || []).some(frame => norm === wsNorm(frame.replace('{answer}', answer)));
+    const accepted = (q.accept || []).find(matches);
+    if (accepted) return { frac: 1, why: 'accept', matched: accepted };
+    const near = (q.nearMiss || []).find(matches);
+    return near ? { frac: 0.5, why: 'near', matched: near } : { frac: 0, why: 'miss', matched: '' };
+  }
   const near = (q.nearMiss || []).map(wsNorm).filter(Boolean);
   let best = null;
   acc.forEach((a) => { if (norm.includes(a) && (!best || a.length > best.s.length)) best = { s: a, frac: 1, why: 'accept' }; });
@@ -3682,6 +3713,26 @@ function oralUi(key) {
 }
 function oralQuestionHtml(q, showNo) {
   if (q.otype === 'read') return questionHtml(q, showNo);
+  if (q.otype === 'passage') {
+    // Older comprehensive questions keep the passage and the follow-up in one field.
+    // Only the final double break separates the question; earlier breaks belong to the text.
+    const split = (text) => {
+      const parts = String(text || '').split(/<br\s*\/?>(?:\s*<br\s*\/?>)+/i);
+      return parts.length > 1 ? { article: parts.slice(0, -1).join('<br><br>'), ask: parts.at(-1) } : null;
+    };
+    const ko = split(q.q);
+    if (ko && ko.article && ko.ask) {
+      const article = {...q}, ask = {...q, gloss: undefined};
+      for (const suffix of ['', '_zh', '_vi', '_th']) {
+        const part = split(q['q' + suffix]);
+        article['q' + suffix] = part ? part.article : '';
+        // Some legacy translations contain only the question, not the passage.
+        ask['q' + suffix] = part ? part.ask : (q['q' + suffix] || '');
+      }
+      return `<div class="oral-reading">${questionHtml(article, showNo)}</div>` +
+        `<details class="oral-question"${TTS ? '' : ' open'}><summary>${oralUi('question')}</summary><div class="oral-question__text">${questionHtml(ask, false)}</div></details>`;
+    }
+  }
   return `<details class="oral-question"${TTS ? '' : ' open'}><summary>${oralUi('question')}</summary><div class="oral-question__text">${questionHtml(q, showNo)}</div></details>`;
 }
 function qSpeakHtml(q) {
@@ -3846,9 +3897,7 @@ function renderWriting() {
      새로 그려진 단추는 '들어 보기' 로 돌아가 있는데 소리는 앞의 것이 계속 난다. */
   stopSpeak();
   const list = writingQuestionsForView().slice();
-  if (activeExam === 'pre' && writingType === 'oral') {
-    list.sort((a, b) => Number(b.practiceLevel === 'advanced') - Number(a.practiceLevel === 'advanced'));
-  }
+  list.sort((a, b) => Number(b.practiceLevel === 'advanced') - Number(a.practiceLevel === 'advanced'));
   // E: 원고지 카드는 작문 탭 + 종합평가(nat/perm)에서만, 목록 위에 한 번만 표시(문항마다 반복하지 않음)
   const wp = $('wongojiPractice');
   const showWongoji = writingType === 'writing' && (activeExam === 'nat' || activeExam === 'perm');

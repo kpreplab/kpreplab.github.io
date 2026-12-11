@@ -627,6 +627,8 @@ body.exam-mode #view-quiz .quiz-submit:empty { display: none; }
 
 /* ===== 작문/구술 ===== */
 .seg { display: flex; background: var(--cream-2); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px; margin-bottom: 16px; }
+#diffSeg { flex-wrap: wrap; }
+#diffSeg .seg__btn { flex: 1 1 auto; }
 .seg__btn { flex: 1; border: 0; background: transparent; padding: 9px; border-radius: var(--radius-sm); font-family: var(--font-ko); font-weight: 700; cursor: pointer; color: var(--muted); transition: color var(--dur) var(--ease), background var(--dur) var(--ease); }
 .seg__btn--active { background: var(--copper); color: #fff; }
 #writingSeg .seg__btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
