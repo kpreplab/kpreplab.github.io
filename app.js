@@ -2448,7 +2448,7 @@ function renderQuestion() {
   renderQuestionNavigator();
 
   $('questionBox').innerHTML = q.type === 'oral'
-    ? oralQuestionHtml(q, quiz.mode === 'mock') + (q.model ? `<details class="oral-answer" open><summary>${oralUi('answer')}</summary><div class="writing-card__model">${bi(q.model, gl(q, 'model'))}</div></details>` : '')
+    ? oralQuestionHtml(q, quiz.mode === 'mock') + (q.model && q.otype !== 'read' ? `<details class="oral-answer" open><summary>${oralUi('answer')}</summary><div class="writing-card__model">${bi(q.model, gl(q, 'model'))}</div></details>` : '')
     : questionHtml(q, quiz.mode === 'mock');
 
   const chosen = quiz.answers[quiz.i];
@@ -3056,7 +3056,7 @@ function reviewItem(q, chosen, writeText, sgMode, sgVal, auto) {
       ${autoHtml}
       ${q.guide ? `<button type="button" class="writing-card__guide-toggle">${t('guide.show')}</button>
       <div class="writing-card__guide hidden">${bi(q.guide, gl(q, 'guide'))}</div>` : ''}
-      ${q.model ? `<button type="button" class="writing-card__model-toggle">${isOral ? t('oral.hideModel') : t('model.show')}</button>
+      ${q.model && !(q.type === 'oral' && q.otype === 'read') ? `<button type="button" class="writing-card__model-toggle">${isOral ? t('oral.hideModel') : t('model.show')}</button>
       <div class="writing-card__model${isOral ? '' : ' hidden'}">${bi(q.model, gl(q, 'model'))}</div>` : ''}
       ${sgHtml}`;
     wireQSpeak(el, q);
@@ -3261,7 +3261,7 @@ function wrongSelfCard(q) {
     <div class="wrong-card__actions hidden"><button type="button" class="btn btn--ghost wrong-retry">${t('wrong.retry')}</button></div>
     ${q.guide ? `<button type="button" class="writing-card__guide-toggle">${t('guide.show')}</button>
     <div class="writing-card__guide hidden">${bi(q.guide, gl(q, 'guide'))}</div>` : ''}
-    ${q.model ? `<button type="button" class="writing-card__model-toggle">${isOral ? t('oral.hideModel') : t('model.show')}</button>
+    ${q.model && !(q.type === 'oral' && q.otype === 'read') ? `<button type="button" class="writing-card__model-toggle">${isOral ? t('oral.hideModel') : t('model.show')}</button>
     <div class="writing-card__model${isOral ? '' : ' hidden'}">${bi(q.model, gl(q, 'model'))}</div>` : ''}`;
 
   wireQSpeak(el, q);
@@ -3334,7 +3334,7 @@ function wrongWriteCard(q) {
     <div class="wrong-card__actions hidden"><button type="button" class="btn btn--ghost wrong-retry">${t('wrong.retry')}</button></div>
     ${q.guide ? `<button type="button" class="writing-card__guide-toggle">${t('guide.show')}</button>
     <div class="writing-card__guide hidden">${bi(q.guide, gl(q, 'guide'))}</div>` : ''}
-    ${q.model ? `<button type="button" class="writing-card__model-toggle">${t('model.show')}</button>
+    ${q.model && !(q.type === 'oral' && q.otype === 'read') ? `<button type="button" class="writing-card__model-toggle">${t('model.show')}</button>
     <div class="writing-card__model hidden">${bi(q.model, gl(q, 'model'))}</div>` : ''}`;
 
   const badges = el.querySelector('.wrong-meta__badges');
@@ -3892,7 +3892,7 @@ function renderWriting() {
       ${canAuto ? '<div class="writing-card__auto"></div>' : ''}
       ${q.guide ? `<button class="writing-card__guide-toggle">${t('guide.show')}</button>
       <div class="writing-card__guide hidden">${bi(q.guide, gl(q, 'guide'))}</div>` : ''}
-      ${q.model ? `<button class="writing-card__model-toggle">${isOralMode ? t('oral.hideModel') : t('model.show')}</button>
+      ${q.model && !(q.type === 'oral' && q.otype === 'read') ? `<button class="writing-card__model-toggle">${isOralMode ? t('oral.hideModel') : t('model.show')}</button>
       <div class="writing-card__model${isOralMode ? '' : ' hidden'}">${bi(q.model, gl(q, 'model'))}</div>` : ''}
       ${oralSelf}`;
     if (isWriting) {
