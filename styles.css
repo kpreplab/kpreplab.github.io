@@ -562,6 +562,9 @@ body.exam-mode #view-quiz .quiz-submit:empty { display: none; }
 .q-speak:hover { background: var(--copper); border-color: var(--copper); color: #fff; }
 
 /* ===== 소리 설정 — 구술 연습 화면 맨 위 ===== */
+.oral-question > summary, .oral-answer > summary { cursor: pointer; padding: 10px 0; min-height: 44px; box-sizing: border-box; font-size: .9rem; font-weight: 600; }
+.oral-question > summary:focus-visible, .oral-answer > summary:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+.oral-question__text { margin-top: 8px; }
 .tts-setup { margin-bottom: 14px; }
 .tts-setup__toggle {
   min-height: 40px; padding: 10px 14px; width: 100%; text-align: left;

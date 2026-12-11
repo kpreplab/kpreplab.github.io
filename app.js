@@ -286,7 +286,7 @@ const I18N = {
     'diff.hintLong': '只练「要读的文章超过200字」的题。真实考试中最花时间的就是这些。',
     /* A6 口试遮住作答 */
     'oral.recite': '请遮住范文，先出声作答一遍。',
-    'oral.reveal': '查看范文', 'oral.hideModel': '隐藏范文',
+    'oral.reveal': '查看参考答案', 'oral.hideModel': '隐藏参考答案',
     'oral.selfHead': '自我评价', 'oral.good': '答得好', 'oral.mid': '一般', 'oral.poor': '不足',
     'oral.saved': '已记录。',
     /* E: 答题纸书写规则（综合评价写作专用） */
@@ -2447,7 +2447,9 @@ function renderQuestion() {
   }
   renderQuestionNavigator();
 
-  $('questionBox').innerHTML = questionHtml(q, quiz.mode === 'mock');
+  $('questionBox').innerHTML = q.type === 'oral'
+    ? oralQuestionHtml(q, quiz.mode === 'mock') + (q.model ? `<details class="oral-answer" open><summary>${oralUi('answer')}</summary><div class="writing-card__model">${bi(q.model, gl(q, 'model'))}</div></details>` : '')
+    : questionHtml(q, quiz.mode === 'mock');
 
   const chosen = quiz.answers[quiz.i];
   const showAnswer = quiz.graded && !isWriting && chosen !== null;
@@ -3049,13 +3051,13 @@ function reviewItem(q, chosen, writeText, sgMode, sgVal, auto) {
     const autoHtml = auto ? autoBox(q, auto)
       : (sgMode && !isOral ? `<div class="sg-noauto">${t('sg.noAuto')}</div>` : '');
     el.innerHTML = `${qSpeakHtml(q)}
-      <div class="review-item__q">${isOral ? '🗣️' : '✍️'} ${questionHtml(q, false)}</div>
+      <div class="review-item__q">${isOral ? oralQuestionHtml(q, false) : '✍️ ' + questionHtml(q, false)}</div>
       <div class="review-item__write ${ans ? '' : 'empty-ans'}">${ans || empty}</div>
       ${autoHtml}
       ${q.guide ? `<button type="button" class="writing-card__guide-toggle">${t('guide.show')}</button>
       <div class="writing-card__guide hidden">${bi(q.guide, gl(q, 'guide'))}</div>` : ''}
-      ${q.model ? `<button type="button" class="writing-card__model-toggle">${isOral ? t('oral.reveal') : t('model.show')}</button>
-      <div class="writing-card__model hidden">${bi(q.model, gl(q, 'model'))}</div>` : ''}
+      ${q.model ? `<button type="button" class="writing-card__model-toggle">${isOral ? t('oral.hideModel') : t('model.show')}</button>
+      <div class="writing-card__model${isOral ? '' : ' hidden'}">${bi(q.model, gl(q, 'model'))}</div>` : ''}
       ${sgHtml}`;
     wireQSpeak(el, q);
     if (isOral) el.dataset.oral = '1';
@@ -3243,7 +3245,7 @@ function wrongSelfCard(q) {
   el.innerHTML = `<div class="wrong-meta"><span class="wrong-meta__badges"></span>
       <button type="button" class="wrong-del" title="${t('wrong.del')}" aria-label="${t('wrong.del')}">✕</button></div>
     ${qSpeakHtml(q)}
-    <div class="review-item__q">${isOral ? '🗣️' : '✍️'} ${questionHtml(q, false)}</div>
+    <div class="review-item__q">${isOral ? oralQuestionHtml(q, false) : '✍️ ' + questionHtml(q, false)}</div>
     ${isOral ? '' : `<textarea class="wrong-card__write" placeholder="${t('writing.draftPh')}"></textarea>`}
     ${isOral
       /* 구술 카드에는 '채점 자료가 없으니 적고 나서 스스로 매기라' 는 안내를 띄우지 않는다.
@@ -3251,7 +3253,7 @@ function wrongSelfCard(q) {
          빠진 작문을 가리키는 말이다. 2026-12-02 에 구술이 오답 노트에 들어오기 시작하면서
          눈에 띄었다. reviewItem 은 이미 `sgMode && !isOral` 로 같게 걸러 두고 있었다.
          대신 연습 카드와 같은 '가리고 말하기' 안내를 둔다. */
-      ? `<div class="oral-recite">${t('oral.recite')}</div>`
+      ? ''
       : `<div class="sg-noauto">${t('sg.noAuto')}</div>`}
     <div class="sg-grade"><span class="sg-grade__label">${t('sg.head')}</span><div class="sg-btns">` +
       lv.map(([f, k]) => `<button type="button" class="sg-btn" data-frac="${f}">${t(k)}</button>`).join('') +
@@ -3259,8 +3261,8 @@ function wrongSelfCard(q) {
     <div class="wrong-card__actions hidden"><button type="button" class="btn btn--ghost wrong-retry">${t('wrong.retry')}</button></div>
     ${q.guide ? `<button type="button" class="writing-card__guide-toggle">${t('guide.show')}</button>
     <div class="writing-card__guide hidden">${bi(q.guide, gl(q, 'guide'))}</div>` : ''}
-    ${q.model ? `<button type="button" class="writing-card__model-toggle">${t('model.show')}</button>
-    <div class="writing-card__model hidden">${bi(q.model, gl(q, 'model'))}</div>` : ''}`;
+    ${q.model ? `<button type="button" class="writing-card__model-toggle">${isOral ? t('oral.hideModel') : t('model.show')}</button>
+    <div class="writing-card__model${isOral ? '' : ' hidden'}">${bi(q.model, gl(q, 'model'))}</div>` : ''}`;
 
   wireQSpeak(el, q);
   const badges = el.querySelector('.wrong-meta__badges');
@@ -3304,7 +3306,7 @@ function wrongSelfCard(q) {
     tg.addEventListener('click', () => { gd.classList.toggle('hidden'); tg.textContent = gd.classList.contains('hidden') ? t('guide.show') : t('guide.hide'); }); }
   const mtg = el.querySelector('.writing-card__model-toggle');
   if (mtg) { const md = el.querySelector('.writing-card__model');
-    mtg.addEventListener('click', () => { md.classList.toggle('hidden'); mtg.textContent = md.classList.contains('hidden') ? t('model.show') : t('model.hide'); }); }
+    mtg.addEventListener('click', () => { md.classList.toggle('hidden'); mtg.textContent = md.classList.contains('hidden') ? t(isOral ? 'oral.reveal' : 'model.show') : t(isOral ? 'oral.hideModel' : 'model.hide'); }); }
   el.querySelector('.wrong-del').addEventListener('click', () => {
     if (!confirm(t('wrong.confirmDel'))) return;
     stopSpeak();   // 이 카드만 지우고 목록은 다시 그리지 않으므로 여기서 끊는다
@@ -3669,6 +3671,18 @@ function qSpeech(q) {
      울타리다(지금 가장 긴 꼬리표는 18자). */
   return speakable(String(qLabel(q.q) || '').replace(/\[[^\]]{1,24}\]/g, ' '));
 }
+function oralUi(key) {
+  const labels = {
+    ko: { question: '문제 보기', answer: '모범답안' },
+    zh: { question: '查看题目', answer: '参考答案' },
+    vi: { question: 'Xem câu hỏi', answer: 'Câu trả lời mẫu' },
+    th: { question: 'ดูคำถาม', answer: 'คำตอบตัวอย่าง' }
+  };
+  return (labels[LANG] || labels.ko)[key];
+}
+function oralQuestionHtml(q, showNo) {
+  return `<details class="oral-question"${TTS ? '' : ' open'}><summary>${oralUi('question')}</summary><div class="oral-question__text">${questionHtml(q, showNo)}</div></details>`;
+}
 function qSpeakHtml(q) {
   /* 음성합성이 없는 브라우저에서는 단추를 아예 내지 않는다. 문제 글은 이미 화면에
      있으니 listen.no 같은 대체 안내를 둘 자리가 없다. */
@@ -3830,7 +3844,10 @@ function renderWriting() {
      (가장 긴 구술 문항은 329자다). 언어를 바꿀 때(refreshView)가 특히 그렇다 —
      새로 그려진 단추는 '들어 보기' 로 돌아가 있는데 소리는 앞의 것이 계속 난다. */
   stopSpeak();
-  const list = writingQuestionsForView();
+  const list = writingQuestionsForView().slice();
+  if (activeExam === 'pre' && writingType === 'oral') {
+    list.sort((a, b) => Number(b.practiceLevel === 'advanced') - Number(a.practiceLevel === 'advanced'));
+  }
   // E: 원고지 카드는 작문 탭 + 종합평가(nat/perm)에서만, 목록 위에 한 번만 표시(문항마다 반복하지 않음)
   const wp = $('wongojiPractice');
   const showWongoji = writingType === 'writing' && (activeExam === 'nat' || activeExam === 'perm');
@@ -3868,15 +3885,14 @@ function renderWriting() {
     card.innerHTML = `
       ${hasListen(q) ? `<div class="listen-card">${listenCardHtml(q)}</div>` : ''}
       ${hasListen(q) ? '' : qSpeakHtml(q)}
-      <div class="writing-card__q">${questionHtml(q, false)}</div>
-      ${isOralMode && !hasListen(q) ? `<div class="oral-recite">${t('oral.recite')}</div>` : ''}
+      <div class="writing-card__q">${isOralMode ? oralQuestionHtml(q, false) : questionHtml(q, false)}</div>
       ${isWriting ? `<textarea data-id="${q.id}" placeholder="${t('writing.draftPh')}">${drafts[q.id] || ''}</textarea>
         <div class="writing-card__meta"><span class="writing-card__count">0${CHAR_UNIT[LANG] || '자'}</span></div>` : ''}
       ${canAuto ? '<div class="writing-card__auto"></div>' : ''}
       ${q.guide ? `<button class="writing-card__guide-toggle">${t('guide.show')}</button>
       <div class="writing-card__guide hidden">${bi(q.guide, gl(q, 'guide'))}</div>` : ''}
-      ${q.model ? `<button class="writing-card__model-toggle">${isOralMode ? t('oral.reveal') : t('model.show')}</button>
-      <div class="writing-card__model hidden">${bi(q.model, gl(q, 'model'))}</div>` : ''}
+      ${q.model ? `<button class="writing-card__model-toggle">${isOralMode ? t('oral.hideModel') : t('model.show')}</button>
+      <div class="writing-card__model${isOralMode ? '' : ' hidden'}">${bi(q.model, gl(q, 'model'))}</div>` : ''}
       ${oralSelf}`;
     if (isWriting) {
       const ta = card.querySelector('textarea'); const cnt = card.querySelector('.writing-card__count');
