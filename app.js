@@ -3463,8 +3463,8 @@ function ttsScore(v) {
    읽는' 것처럼 들린다. 그래서 기본값을 음성 자체의 속도인 1.0 으로 돌리고, 느리게 듣고
    싶은 사람은 고를 수 있게 했다. 0.92 라는 값은 어디에도 근거가 없었다.
    ※ 아이폰에서 소리가 기계처럼 들리는 더 큰 까닭은 따로 있고 그건 못 고친다 — tts.iosNote 문구. */
-const TTS_RATES = { '0.5': 0.5, '1': 1, '1.5': 1.5, '1.75': 1.75 };
-const TTS_SPEEDS = ['0.5', '1', '1.5', '1.75'];
+const TTS_RATES = { '0.5': 0.5, '1': 1, '1.1': 1.1, '1.2': 1.2, '1.3': 1.3, '1.5': 1.5, '1.75': 1.75 };
+const TTS_SPEEDS = ['0.5', '1', '1.1', '1.2', '1.3', '1.5', '1.75'];
 const TTS_SAMPLE = '안녕하세요. 한국어 듣기 연습을 시작하겠습니다.';
 function ttsPref() {
   const p = ls(K.tts, {}) || {};
@@ -3576,9 +3576,11 @@ function ttsSetupHtml() {
   const pref = ttsPref();
   const vs = koVoices(true);
   return `<div class="tts-setup__row">
-        <span class="tts-setup__label">${t('tts.speed')}</span>
-        <div class="tts-setup__btns" role="group" aria-label="${t('tts.speed')}">${TTS_SPEEDS.map((k) =>
-          `<button type="button" class="tts-speed${pref.speed === k ? ' is-on' : ''}" data-speed="${k}" aria-pressed="${pref.speed === k}">${k}×</button>`).join('')}</div>
+        <label class="tts-speed-control">
+          <span class="tts-setup__label">${t('tts.speed')}</span>
+          <select class="tts-speed-select">${TTS_SPEEDS.map((k) =>
+            `<option value="${k}"${pref.speed === k ? ' selected' : ''}>${k === '1' ? '1.0' : k}×</option>`).join('')}</select>
+        </label>
       </div>
     <button type="button" class="tts-setup__toggle">${t('tts.open')}</button>
     <div class="tts-setup__body hidden">
@@ -3601,15 +3603,13 @@ function wireTtsSetup(el) {
     body.classList.toggle('hidden');
     tg.textContent = body.classList.contains('hidden') ? t('tts.open') : t('tts.close');
   });
-  /* 고르는 즉시 그 설정으로 한 번 들려 준다. 귀로 비교하지 못하면 고를 수가 없다. */
-  el.querySelectorAll('.tts-speed').forEach((b) => b.addEventListener('click', () => {
-    const p = ls(K.tts, {}) || {}; p.speed = b.dataset.speed; save(K.tts, p);
-    el.querySelectorAll('.tts-speed').forEach((x) => {
-      x.classList.toggle('is-on', x === b);
-      x.setAttribute('aria-pressed', String(x === b));
-    });
-    speak(TTS_SAMPLE, null);
-  }));
+  const speedSelect = el.querySelector('.tts-speed-select');
+  if (speedSelect) speedSelect.addEventListener('change', () => {
+    if (!TTS_SPEEDS.includes(speedSelect.value)) return;
+    const p = ls(K.tts, {}) || {};
+    p.speed = speedSelect.value;
+    save(K.tts, p);
+  });
   const sel = el.querySelector('.tts-voice');
   if (sel) sel.addEventListener('change', () => {
     const p = ls(K.tts, {}) || {}; p.voice = sel.value; save(K.tts, p);
