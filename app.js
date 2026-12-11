@@ -3681,6 +3681,7 @@ function oralUi(key) {
   return (labels[LANG] || labels.ko)[key];
 }
 function oralQuestionHtml(q, showNo) {
+  if (q.otype === 'read') return questionHtml(q, showNo);
   return `<details class="oral-question"${TTS ? '' : ' open'}><summary>${oralUi('question')}</summary><div class="oral-question__text">${questionHtml(q, showNo)}</div></details>`;
 }
 function qSpeakHtml(q) {
