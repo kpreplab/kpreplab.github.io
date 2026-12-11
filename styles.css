@@ -576,7 +576,7 @@ body.exam-mode #view-quiz .quiz-submit:empty { display: none; }
 .tts-setup__row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .tts-setup__row:last-child { margin-bottom: 0; }
 .tts-setup__label { flex: 0 0 auto; font-size: .82rem; font-weight: 700; color: var(--muted); }
-.tts-setup__btns { display: flex; gap: 6px; flex: 1 1 auto; }
+.tts-setup__btns { display: flex; gap: 6px; flex: 1 1 240px; flex-wrap: wrap; }
 .tts-speed {
   flex: 1; min-height: 40px; padding: 9px 4px;
   border: 1px solid var(--border); background: var(--card); border-radius: var(--radius-md);
