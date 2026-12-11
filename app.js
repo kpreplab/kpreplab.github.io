@@ -3463,12 +3463,12 @@ function ttsScore(v) {
    읽는' 것처럼 들린다. 그래서 기본값을 음성 자체의 속도인 1.0 으로 돌리고, 느리게 듣고
    싶은 사람은 고를 수 있게 했다. 0.92 라는 값은 어디에도 근거가 없었다.
    ※ 아이폰에서 소리가 기계처럼 들리는 더 큰 까닭은 따로 있고 그건 못 고친다 — tts.iosNote 문구. */
-const TTS_RATES = { '0.5': 0.5, '1': 1, '1.5': 1.5, '2': 2, '3': 3 };
-const TTS_SPEEDS = ['0.5', '1', '1.5', '2', '3'];
+const TTS_RATES = { '0.5': 0.5, '1': 1, '1.5': 1.5, '1.75': 1.75 };
+const TTS_SPEEDS = ['0.5', '1', '1.5', '1.75'];
 const TTS_SAMPLE = '안녕하세요. 한국어 듣기 연습을 시작하겠습니다.';
 function ttsPref() {
   const p = ls(K.tts, {}) || {};
-  const speed = ({ slow: '0.5', mid: '1', fast: '1.5' })[p.speed] || String(p.speed);
+  const speed = ({ slow: '0.5', mid: '1', fast: '1.5', '2': '1.75', '3': '1.75' })[p.speed] || String(p.speed);
   return { speed: TTS_SPEEDS.includes(speed) ? speed : '1', voice: p.voice || '' };
 }
 function ttsRate() { return TTS_RATES[ttsPref().speed]; }
