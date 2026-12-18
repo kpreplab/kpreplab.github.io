@@ -1447,14 +1447,11 @@ function startQuiz(questions, mode, resume) {
        답을 골라 놓았는지(초록)와 자신이 없는지(분홍)는 다른 정보다. 번호별 참/거짓. */
     flags: resume ? (resume.flags || {}) : {},
     timer: null,
-    timeLeft: resume && Number.isFinite(resume.timeLeft) ? resume.timeLeft : (activeExam === 'pre' ? 3600 : 3000),
-    phase: resume && resume.phase || (activeExam === 'pre' ? 'paper' : 'mc'),
+    // 구간별로 저장된 객관식 시험은 아직 시작하지 않은 작문 10분도 복원한다.
+    timeLeft: resume && Number.isFinite(resume.timeLeft)
+      ? Math.max(0, resume.timeLeft + (resume.phase === 'mc' ? 600 : 0))
+      : exam().mock.time,
   };
-  // Migrate in-progress mocks saved before separate section timers existed.
-  if (mode === 'mock' && resume && !resume.phase && resume.answers) {
-    quiz.phase = questionPhase(quiz.list[quiz.i]);
-    quiz.timeLeft = Math.min(quiz.timeLeft, quiz.phase === 'paper' ? 3600 : quiz.phase === 'mc' ? 3000 : 600);
-  }
   showView('quiz');
   const isMock = mode === 'mock';
   document.body.classList.toggle('exam-mode', isMock);
@@ -1486,7 +1483,7 @@ function saveMockProgress() {
      곧바로 renderResult → showView('result') 가 이리로 들어와 되살려 놓고 있었다.
      그러면 다 푼 시험이 '이어서 풀기' 로 남아 다시 열리고, 표시와 남은 시간까지 돌아온다. */
   if (!quiz || quiz.mode !== 'mock' || quiz.scored) return;
-  save(ekey(K.mockSave), { ids: quiz.list.map((q) => q.id), i: quiz.i, answers: quiz.answers, text: quiz.text, order: quiz.order, flags: quiz.flags, timeLeft: quiz.timeLeft, phase: quiz.phase, trial: isTrialRun, trialList: isTrialRun ? quiz.list : undefined, savedAt: new Date().toISOString() });
+  save(ekey(K.mockSave), { ids: quiz.list.map((q) => q.id), i: quiz.i, answers: quiz.answers, text: quiz.text, order: quiz.order, flags: quiz.flags, timeLeft: quiz.timeLeft, trial: isTrialRun, trialList: isTrialRun ? quiz.list : undefined, savedAt: new Date().toISOString() });
 }
 
 /* ---------- 영역별 연습 중간 저장 / 이어풀기 ---------- */
@@ -1690,7 +1687,7 @@ async function startTrialExam() {
     toast(t('toast.syncFail'));
     return;
   }
-  if (!validTrialSet(list, track)) { toast(phaseText('updating'), 6000); return; }
+  if (!validTrialSet(list, track)) { toast(trialText('updating'), 6000); return; }
   // 실제 모의고사와 같은 순서 감각: 한국어(언어)를 앞에, 나머지를 뒤에
   const KOR = ['한국어', '어휘', '문법', '읽기·이해', '대화'];
   const mc = list.filter((q) => q.type === 'mc');
@@ -2003,13 +2000,13 @@ function onWriteInput() {
   if (quiz.mode === 'mock') saveMockProgress();
 }
 
-const EXAM_PHASE_TEXT = {
- ko: {paper:'필기',mc:'객관식',writing:'작문',oral:'구술',next:'이 부분 제출 · 다음 부분 시작',confirm:'이 부분을 제출하고 다음 부분을 시작할까요? 제출 후에는 이전 답을 고칠 수 없습니다.',locked:'현재 시험 부분의 문항만 풀 수 있습니다.',trial:'고정 체험 한 세트 · 반복 가능',updating:'체험 문제를 업데이트 중입니다. 잠시 후 다시 시도해 주세요.'},
- zh: {paper:'笔试',mc:'选择题',writing:'作文',oral:'口试',next:'提交本部分，开始下一部分',confirm:'提交本部分并开始下一部分吗？提交后不能返回修改本部分答案。',locked:'现在只能作答当前考试部分的题目。',trial:'免费试做固定一套 · 可反复练习',updating:'试用题尚未更新完成，请稍后再试。'},
- vi: {paper:'Thi viết',mc:'Trắc nghiệm',writing:'Viết',oral:'Vấn đáp',next:'Nộp phần này · bắt đầu phần tiếp',confirm:'Nộp phần này và bắt đầu phần tiếp? Sau khi nộp không thể sửa câu trả lời trước.',locked:'Chỉ có thể làm phần thi hiện tại.',trial:'Một đề dùng thử cố định · làm lại tùy ý',updating:'Đề dùng thử đang được cập nhật. Vui lòng thử lại sau.'},
- th: {paper:'ข้อเขียน',mc:'ปรนัย',writing:'เขียน',oral:'ปากเปล่า',next:'ส่งส่วนนี้ · เริ่มส่วนถัดไป',confirm:'ส่งส่วนนี้และเริ่มส่วนถัดไปหรือไม่? หลังส่งจะกลับมาแก้คำตอบไม่ได้',locked:'ทำได้เฉพาะส่วนที่กำลังสอบ',trial:'ชุดทดลองคงที่หนึ่งชุด · ฝึกซ้ำได้',updating:'กำลังปรับปรุงชุดทดลอง โปรดลองอีกครั้งภายหลัง'}
+const TRIAL_TEXT = {
+ ko: {trial:'고정 체험 한 세트 · 반복 가능',updating:'체험 문제를 업데이트 중입니다. 잠시 후 다시 시도해 주세요.'},
+ zh: {trial:'免费试做固定一套 · 可反复练习',updating:'试用题尚未更新完成，请稍后再试。'},
+ vi: {trial:'Một đề dùng thử cố định · làm lại tùy ý',updating:'Đề dùng thử đang được cập nhật. Vui lòng thử lại sau.'},
+ th: {trial:'ชุดทดลองคงที่หนึ่งชุด · ฝึกซ้ำได้',updating:'กำลังปรับปรุงชุดทดลอง โปรดลองอีกครั้งภายหลัง'}
 };
-for (const lang of Object.keys(EXAM_PHASE_TEXT)) I18N[lang]['trial.try'] = EXAM_PHASE_TEXT[lang].trial;
+for (const lang of Object.keys(TRIAL_TEXT)) I18N[lang]['trial.try'] = TRIAL_TEXT[lang].trial;
 function validTrialSet(list, track) {
  const mc = list.filter(q => q.type === 'mc'), wr = list.filter(q => q.type === 'writing'), oral = list.filter(q => q.type === 'oral');
  if (list.some(q => q.trialVersion !== '2026-12-18') || new Set(list.map(q => q.id)).size !== list.length) return false;
@@ -2020,25 +2017,10 @@ function validTrialSet(list, track) {
  }
  return wr.every(q => q.parts && q.parts.length === 4) && oral.every(q => ['passage','explain','talk','converse'].includes(q.otype));
 }
-function phaseText(key) { return (EXAM_PHASE_TEXT[LANG] || EXAM_PHASE_TEXT.ko)[key]; }
-function questionPhase(q) { return q.type === 'oral' ? 'oral' : activeExam === 'pre' ? 'paper' : q.type; }
-function phaseAllows(i) { return quiz.mode !== 'mock' || questionPhase(quiz.list[i]) === quiz.phase; }
+function trialText(key) { return (TRIAL_TEXT[LANG] || TRIAL_TEXT.ko)[key]; }
 function moveQuizTo(i) {
- if (quiz.mode === 'mock' && !phaseAllows(i)) {
-   if (i === quiz.i + 1 && i > 0 && phaseAllows(i - 1)) return advanceExamPhase(true);
-   toast(phaseText('locked')); return false;
- }
+ if (!quiz || quiz.scored || i < 0 || i >= quiz.list.length) return false;
  quiz.i = i; renderQuestion(); return true;
-}
-function advanceExamPhase(ask) {
- if (!quiz || quiz.scored) return false;
- const phases = (activeExam === 'pre' ? ['paper','oral'] : ['mc','writing','oral']).filter(p => quiz.list.some(q => questionPhase(q) === p));
- const next = phases[phases.indexOf(quiz.phase) + 1];
- if (!next) { gradeMock(); return true; }
- if (ask && !confirm(phaseText('confirm'))) return false;
- quiz.phase = next; quiz.timeLeft = 600;
- quiz.i = quiz.list.findIndex(q => questionPhase(q) === next);
- startTimer(); renderQuestion(); return true;
 }
 
 function startTimer() {
@@ -2048,10 +2030,10 @@ function startTimer() {
     quiz.timeLeft--;
     updateTimerLabel();
     if (quiz.timeLeft % 15 === 0) saveMockProgress(); // 남은 시간 주기적 저장
-    if (quiz.timeLeft <= 0) { clearInterval(quiz.timer); toast(t('toast.timeUp')); advanceExamPhase(false); }
+    if (quiz.timeLeft <= 0) { clearInterval(quiz.timer); toast(t('toast.timeUp')); gradeMock(); }
   }, 1000);
 }
-function updateTimerLabel() { const m = Math.floor(quiz.timeLeft / 60), s = quiz.timeLeft % 60; $('quizTimer').textContent = `${phaseText(quiz.phase)} ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; }
+function updateTimerLabel() { const m = Math.floor(quiz.timeLeft / 60), s = quiz.timeLeft % 60; $('quizTimer').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; }
 
 /* 최근 회차에 나온 문항을 기억해 두고 다음 회차에서 뒤로 미룬다.
    이것이 없으면 회차마다 처음부터 무작위로 뽑으므로 금방 같은 문항이 다시 나온다.
@@ -2191,7 +2173,6 @@ function renderQuestionNavigator() {
     if (quiz.flags && quiz.flags[i]) tags.push(t('nav.legendFlag'));
     btn.setAttribute('aria-label', t('nav.question', i + 1) + (tags.length ? ', ' + tags.join(', ') : ''));
     if (i === quiz.i) btn.setAttribute('aria-current', 'true');
-    btn.disabled = !phaseAllows(i);
     btn.addEventListener('click', () => {
       if (!moveQuizTo(i)) return;
       if (navIsNarrow()) setNavCollapsed(true);   // 옮겼으면 문제가 바로 보여야 한다
@@ -2217,7 +2198,6 @@ function renderQuestionNavigator() {
         if (on) bub.classList.add('is-on');
         bub.setAttribute('aria-label', t('sheet.mark', i + 1, pos + 1));
         bub.setAttribute('aria-pressed', on ? 'true' : 'false');
-        bub.disabled = !phaseAllows(i);
         bub.addEventListener('click', () => markOnSheet(i, origIdx));
         bubbles.appendChild(bub);
       });
@@ -2316,7 +2296,6 @@ function placeSubmit() {
    무엇에 답했는지 알 수 없다. 같은 줄을 누른 보통의 경우에는 아무것도 움직이지 않는다. */
 function markOnSheet(i, origIdx) {
   if (!quiz || quiz.scored) return;
-  if (!phaseAllows(i)) return;
   quiz.i = i;
   quiz.answers[i] = origIdx;
   renderQuestion();
@@ -2636,7 +2615,7 @@ function nextQuestion() {
   if (!quiz || quiz.scored) return;   // 채점이 끝난 시험에서는 아무 일도 하지 않는다
   if (quiz.mode !== 'mock' && quiz.answers[quiz.i] === null) return;
   if (quiz.i < quiz.list.length - 1) { moveQuizTo(quiz.i + 1); }
-  else { if (quiz.mode === 'mock') gradeMock(); else finishPractice(); }
+  else if (quiz.mode !== 'mock') finishPractice();
 }
 function prevQuestion() { if (quiz.i > 0) moveQuizTo(quiz.i - 1); }
 
@@ -4275,8 +4254,7 @@ function wireEvents() {
   $('submitBtn').addEventListener('click', () => {
     if (!quiz) return;
     const left = quiz.list.reduce((n, q, i) => n + (isQuestionAnswered(i) ? 0 : 1), 0);
-    if (quiz.phase !== 'oral') advanceExamPhase(true);
-    else if (confirm(left ? t('confirm.submitN', left) : t('confirm.submit'))) gradeMock();
+    if (confirm(left ? t('confirm.submitN', left) : t('confirm.submit'))) gradeMock();
   });
   $('examStartBtn').addEventListener('click', () => requireMembership(startMockExam));
   $('resumeBanner').addEventListener('click', () => getMockSaveRaw()?.trial ? resumeMock() : requireMembership(resumeMock, { loadBank: true }));
