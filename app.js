@@ -492,6 +492,19 @@ Object.assign(I18N.th, {
   'sg.fix': 'ตรวจอัตโนมัติไม่ถูกต้อง? แก้คะแนนเอง',
 });
 
+// 사전평가 단답형에는 종합평가의 200자 작문 안내를 표시하지 않는다.
+const SHORT_WRITING_TEXT = {
+  ko: { prompt: '빈칸이나 질문에 맞는 짧은 답을 쓰세요.', banner: '【단답형】  {0} / {1}' },
+  zh: { prompt: '请根据空格或问题填写简短答案，无需写200字作文。', banner: '【简答／填空题】  {0} / {1}' },
+  vi: { prompt: 'Điền câu trả lời ngắn phù hợp với chỗ trống hoặc câu hỏi.', banner: '【Trả lời ngắn】  {0} / {1}' },
+  th: { prompt: 'เขียนคำตอบสั้น ๆ ให้ตรงกับช่องว่างหรือคำถาม', banner: '【ตอบสั้น】  {0} / {1}' }
+};
+function isPreWriting(q) { return q.type === 'writing' && (q.exam === 'pre' || (!q.exam && activeExam === 'pre')); }
+function writingPlaceholder(q, key) { return isPreWriting(q) ? SHORT_WRITING_TEXT[LANG].prompt : t(key); }
+function writingBanner(q, done, total) {
+  return isPreWriting(q) ? SHORT_WRITING_TEXT[LANG].banner.replace('{0}', done).replace('{1}', total) : t('banner.writing', done, total);
+}
+
 function t(key) {
   let s = (I18N[LANG] && I18N[LANG][key]) || I18N.ko[key] || key;
   for (let i = 1; i < arguments.length; i++) s = s.replace('{' + (i - 1) + '}', arguments[i]);
@@ -1188,8 +1201,8 @@ function renderIntroCard() {
   const btn = $('trialBtn');
   if (btn) {
     const done = trialUsed(activeExam);
-    btn.textContent = done ? t('trial.done') : t('trial.try');
-    btn.disabled = done;
+    btn.textContent = t('trial.try');
+    btn.disabled = false;
     btn.classList.remove('hidden');
   }
   card.classList.remove('hidden');
@@ -1418,7 +1431,7 @@ function startQuiz(questions, mode, resume) {
   if (!questions.length) { toast(t('toast.noQ')); return; }
   /* 새 시험을 시작하면 '체험으로 푼 회차' 표시는 내려간다. 체험 자체는
      startTrialExam 이 이 호출 뒤에 다시 켠다. */
-  isTrialRun = false;
+  isTrialRun = !!(resume && resume.trial);
   // quiz 를 갈아 끼우기 전에 돌던 타이머를 반드시 끈다.
   // 여기서 놓치면 핸들을 잃은 채로 계속 돌면서 새 시험의 남은 시간을 깎고,
   // 0 이하가 된 뒤에는 매초 gradeMock 을 불러 기록이 수십 개씩 쌓인다.
@@ -1426,7 +1439,7 @@ function startQuiz(questions, mode, resume) {
   quiz = {
     mode, list: questions,
     i: resume ? Math.min(Math.max(0, resume.i || 0), questions.length - 1) : 0,
-    answers: resume ? resume.answers : new Array(questions.length).fill(null),
+    answers: resume && resume.answers ? resume.answers : new Array(questions.length).fill(null),
     text: resume ? (resume.text || {}) : {},
     graded: mode === 'practice' || mode === 'wrong',
     order: resume ? (resume.order || {}) : {}, // A1: 보기 표시 순서(표시위치→원본인덱스), 문항별 지연 생성
@@ -1434,8 +1447,14 @@ function startQuiz(questions, mode, resume) {
        답을 골라 놓았는지(초록)와 자신이 없는지(분홍)는 다른 정보다. 번호별 참/거짓. */
     flags: resume ? (resume.flags || {}) : {},
     timer: null,
-    timeLeft: resume ? resume.timeLeft : exam().mock.time,
+    timeLeft: resume && Number.isFinite(resume.timeLeft) ? resume.timeLeft : (activeExam === 'pre' ? 3600 : 3000),
+    phase: resume && resume.phase || (activeExam === 'pre' ? 'paper' : 'mc'),
   };
+  // Migrate in-progress mocks saved before separate section timers existed.
+  if (mode === 'mock' && resume && !resume.phase && resume.answers) {
+    quiz.phase = questionPhase(quiz.list[quiz.i]);
+    quiz.timeLeft = Math.min(quiz.timeLeft, quiz.phase === 'paper' ? 3600 : quiz.phase === 'mc' ? 3000 : 600);
+  }
   showView('quiz');
   const isMock = mode === 'mock';
   document.body.classList.toggle('exam-mode', isMock);
@@ -1451,8 +1470,8 @@ function startQuiz(questions, mode, resume) {
 
 /* ---------- 모의고사 중간 저장 / 이어풀기 ---------- */
 function hydrateSavedQuiz(s) {
-  if (!s || !Array.isArray(s.ids) || !s.ids.length || !BANK.length) return null;
-  const list = s.ids.map(qById).filter(Boolean);
+  if (!s || !Array.isArray(s.ids) || !s.ids.length) return null;
+  const list = s.trial && Array.isArray(s.trialList) ? s.trialList : s.ids.map(qById).filter(Boolean);
   return list.length === s.ids.length ? Object.assign({}, s, { list }) : null;
 }
 function getSavedQuizRaw(key) {
@@ -1467,7 +1486,7 @@ function saveMockProgress() {
      곧바로 renderResult → showView('result') 가 이리로 들어와 되살려 놓고 있었다.
      그러면 다 푼 시험이 '이어서 풀기' 로 남아 다시 열리고, 표시와 남은 시간까지 돌아온다. */
   if (!quiz || quiz.mode !== 'mock' || quiz.scored) return;
-  save(ekey(K.mockSave), { ids: quiz.list.map((q) => q.id), i: quiz.i, answers: quiz.answers, text: quiz.text, order: quiz.order, flags: quiz.flags, timeLeft: quiz.timeLeft, savedAt: new Date().toISOString() });
+  save(ekey(K.mockSave), { ids: quiz.list.map((q) => q.id), i: quiz.i, answers: quiz.answers, text: quiz.text, order: quiz.order, flags: quiz.flags, timeLeft: quiz.timeLeft, phase: quiz.phase, trial: isTrialRun, trialList: isTrialRun ? quiz.list : undefined, savedAt: new Date().toISOString() });
 }
 
 /* ---------- 영역별 연습 중간 저장 / 이어풀기 ---------- */
@@ -1653,19 +1672,16 @@ function matchStemBody(picked, pool) {
 }
 
 /* =====================================================================
-   무료 체험 — 트랙마다 한 번씩 모의고사를 끝까지 풀어 볼 수 있다.
+   무료 체험 — 트랙마다 고정된 한 세트를 반복해서 풀 수 있다.
    문항은 public.trial_questions 에서 읽는다(로그인 불필요).
-   "한 번"은 브라우저가 기억하는 것이라 지우면 다시 할 수 있다. 그래도 상관없다 —
-   진짜 경계는 횟수가 아니라 그 표에 들어 있는 139문항이 전부라는 점이고,
+   공개 범위는 반복 횟수가 아니라 표에 들어 있는 고정 139문항이며,
    그건 Postgres 가 지킨다. 횟수는 예의상의 장치다.
    ===================================================================== */
 function trialUsed(track) { return ls(K.trial + '__' + (track || activeExam), false) === true; }
 function markTrialUsed(track) { save(K.trial + '__' + (track || activeExam), true); }
 
 async function startTrialExam() {
-  if (isActiveMember()) { startMockExam(); return; }
   const track = activeExam;
-  if (trialUsed(track)) { openMemberModal('trial_done'); return; }
   let list = [];
   try {
     toast(t('trial.loading'));
@@ -1674,7 +1690,7 @@ async function startTrialExam() {
     toast(t('toast.syncFail'));
     return;
   }
-  if (!list.length) { toast(t('toast.noQ')); return; }
+  if (!validTrialSet(list, track)) { toast(phaseText('updating'), 6000); return; }
   // 실제 모의고사와 같은 순서 감각: 한국어(언어)를 앞에, 나머지를 뒤에
   const KOR = ['한국어', '어휘', '문법', '읽기·이해', '대화'];
   const mc = list.filter((q) => q.type === 'mc');
@@ -1683,7 +1699,7 @@ async function startTrialExam() {
     .concat(mc.filter((q) => !KOR.includes(q.category)))
     .concat(rest.filter((q) => q.type === 'writing'), rest.filter((q) => q.type === 'oral'));
   markTrialUsed(track);
-  startQuiz(ordered, 'mock');
+  startQuiz(ordered, 'mock', { trial: true });
   /* startQuiz 가 깃발을 내리므로 그 뒤에 켠다. 2026-11-07 심사에서 나왔다:
      이 깃발이 한 번 켜지면 영영 안 꺼져서, 체험이 끝난 결과 화면에서 '틀린 문제만
      다시 풀기' 를 누르고 그 몇 문항을 풀면 '무료 체험을 끝내셨습니다 · 3문항 중
@@ -1772,7 +1788,7 @@ async function startMockExam() {
 
        이 쿼터를 넣기 전에는 네 영역을 한 통에 넣고 무작위로 뽑고 있었다. 그러면
        은행 비율대로 나와서 어휘가 21문항, 문법이 3문항인 회차가 생겼다. */
-    const quota = { '어휘': 10, '대화': 3, '문법': 15, '읽기·이해': 12, '한국문화': 4, '한국사회': 4 };
+    const quota = { '어휘': 10, '대화': 3, '문법': 15, '읽기·이해': 10, '한국문화': 5, '한국사회': 5 };
     const byCat = {};
     all.forEach((q) => { (byCat[q.category] = byCat[q.category] || []).push(q); });
     const recent = recentSet();   // 최근 회차에 나온 문항은 뒤로 미룬다
@@ -1833,9 +1849,12 @@ async function startMockExam() {
     const recent = recentSet();   // 최근 회차에 나온 문항은 뒤로 미룬다
     let picked = [];
     if (advCount) {
-      picked = freshFirst(all.filter(isAdv), recent).slice(0, advCount);
-      // 심화로 채운 만큼 그 영역의 기본 문항 몫을 줄인다(한국어는 심화가 없어 그대로다)
-      picked.forEach((q) => { if (left[q.category] > 0) left[q.category] -= 1; });
+      // Keep category quotas while adding advanced questions; never trim language questions to compensate.
+      for (const q of freshFirst(all.filter(isAdv), recent)) {
+        if (picked.length >= advCount) break;
+        if ((left[q.category] || 0) <= 0) continue;
+        picked.push(q); left[q.category]--;
+      }
     }
     const byCat = {};
     all.forEach((q) => { if (!advCount || !isAdv(q)) (byCat[q.category] = byCat[q.category] || []).push(q); });
@@ -1947,14 +1966,8 @@ function pickOral(n, source) {
   if (!pool.some((q) => q.otype)) return freshFirst(pool, recent).slice(0, n);
   const of = (t) => freshFirst(pool.filter((q) => q.otype === t), recent);
   if (activeExam !== 'pre') return pickOralComp(n, pool, recent, of);
-  /* 2026-10-27 에 바꿨다. 이 앱 사용자가 실제 사전평가 구술을 보고 와서, 다섯 문항 가운데
-     **두 문항이 '말하기'** 였다고 했다 — 하나는 "한국 출생률이 낮은 까닭과 그에 대한 생각",
-     다른 하나는 "고향에서는 어떤 대중교통을 쓰는지, 편리한 점과 불편한 점".
-     그 전까지 말하기가 한 문항뿐이고 듣기가 두 문항이었다.
-     법무부 견본(지문 읽기1 · 내용 확인1 · 말하기3, 듣기 없음)과도 어긋났다.
-     다만 사용자는 **듣기 문항도 있었다**고 했으므로 견본이 옛것이다. 듣기를 없애지 않고
-     한 문항으로 줄여 말하기에 한 자리를 넘긴다. 듣기가 몇 문항이었는지는 기억하지 못했다. */
-  const quota = { read: 1, comp: 1, talk: 2, listen: 1 };
+  // 공식 구성: 읽기1 · 이해1 · 대화1 · 듣고 말하기2.
+  const quota = { read: 1, comp: 1, talk: 1, listen: 2 };
   const picked = [];
   // 읽기 지문과 그 내용 확인은 같은 set 이어야 한다. 읽기를 먼저 뽑고, 같은 set 의 이해 문항을 짝으로 고른다.
   const readPick = of('read')[0];
@@ -1977,7 +1990,7 @@ function resumeMock() {
   reqFullscreen();
   const s = getMockSave();
   if (!s) { clearMockSave(); showView('home'); renderHome(); return; }
-  startQuiz(s.list, 'mock', { i: s.i, answers: s.answers, text: s.text, order: s.order, flags: s.flags, timeLeft: s.timeLeft });
+  startQuiz(s.list, 'mock', { i: s.i, answers: s.answers, text: s.text, order: s.order, flags: s.flags, timeLeft: s.timeLeft, phase: s.phase, trial: s.trial });
   toast(t('toast.resumed'));
 }
 function onWriteInput() {
@@ -1985,9 +1998,47 @@ function onWriteInput() {
   const val = $('writeInput').value;
   quiz.text[q.id] = val;
   $('writeCount').textContent = t('count.char', val.length);
-  $('writeArea').querySelector('.write-area__meta').classList.toggle('over', val.length > 200);
+  $('writeArea').querySelector('.write-area__meta').classList.toggle('over', !isPreWriting(q) && val.length > 200);
   renderQuestionNavigator();
   if (quiz.mode === 'mock') saveMockProgress();
+}
+
+const EXAM_PHASE_TEXT = {
+ ko: {paper:'필기',mc:'객관식',writing:'작문',oral:'구술',next:'이 부분 제출 · 다음 부분 시작',confirm:'이 부분을 제출하고 다음 부분을 시작할까요? 제출 후에는 이전 답을 고칠 수 없습니다.',locked:'현재 시험 부분의 문항만 풀 수 있습니다.',trial:'고정 체험 한 세트 · 반복 가능',updating:'체험 문제를 업데이트 중입니다. 잠시 후 다시 시도해 주세요.'},
+ zh: {paper:'笔试',mc:'选择题',writing:'作文',oral:'口试',next:'提交本部分，开始下一部分',confirm:'提交本部分并开始下一部分吗？提交后不能返回修改本部分答案。',locked:'现在只能作答当前考试部分的题目。',trial:'免费试做固定一套 · 可反复练习',updating:'试用题尚未更新完成，请稍后再试。'},
+ vi: {paper:'Thi viết',mc:'Trắc nghiệm',writing:'Viết',oral:'Vấn đáp',next:'Nộp phần này · bắt đầu phần tiếp',confirm:'Nộp phần này và bắt đầu phần tiếp? Sau khi nộp không thể sửa câu trả lời trước.',locked:'Chỉ có thể làm phần thi hiện tại.',trial:'Một đề dùng thử cố định · làm lại tùy ý',updating:'Đề dùng thử đang được cập nhật. Vui lòng thử lại sau.'},
+ th: {paper:'ข้อเขียน',mc:'ปรนัย',writing:'เขียน',oral:'ปากเปล่า',next:'ส่งส่วนนี้ · เริ่มส่วนถัดไป',confirm:'ส่งส่วนนี้และเริ่มส่วนถัดไปหรือไม่? หลังส่งจะกลับมาแก้คำตอบไม่ได้',locked:'ทำได้เฉพาะส่วนที่กำลังสอบ',trial:'ชุดทดลองคงที่หนึ่งชุด · ฝึกซ้ำได้',updating:'กำลังปรับปรุงชุดทดลอง โปรดลองอีกครั้งภายหลัง'}
+};
+for (const lang of Object.keys(EXAM_PHASE_TEXT)) I18N[lang]['trial.try'] = EXAM_PHASE_TEXT[lang].trial;
+function validTrialSet(list, track) {
+ const mc = list.filter(q => q.type === 'mc'), wr = list.filter(q => q.type === 'writing'), oral = list.filter(q => q.type === 'oral');
+ if (list.some(q => q.trialVersion !== '2026-12-18') || new Set(list.map(q => q.id)).size !== list.length) return false;
+ if (mc.length !== (track === 'pre' ? 48 : 36) || wr.length !== (track === 'pre' ? 2 : 1) || oral.length !== 5) return false;
+ if (track === 'pre') {
+  const read = oral.find(q => q.otype === 'read'), comp = oral.find(q => q.otype === 'comp');
+  return wr.every(q => q.wtype === 'exam') && !!read && !!comp && read.set === comp.set && oral.filter(q => q.otype === 'talk').length === 1 && oral.filter(q => q.otype === 'listen' && q.listen).length === 2;
+ }
+ return wr.every(q => q.parts && q.parts.length === 4) && oral.every(q => ['passage','explain','talk','converse'].includes(q.otype));
+}
+function phaseText(key) { return (EXAM_PHASE_TEXT[LANG] || EXAM_PHASE_TEXT.ko)[key]; }
+function questionPhase(q) { return q.type === 'oral' ? 'oral' : activeExam === 'pre' ? 'paper' : q.type; }
+function phaseAllows(i) { return quiz.mode !== 'mock' || questionPhase(quiz.list[i]) === quiz.phase; }
+function moveQuizTo(i) {
+ if (quiz.mode === 'mock' && !phaseAllows(i)) {
+   if (i === quiz.i + 1 && i > 0 && phaseAllows(i - 1)) return advanceExamPhase(true);
+   toast(phaseText('locked')); return false;
+ }
+ quiz.i = i; renderQuestion(); return true;
+}
+function advanceExamPhase(ask) {
+ if (!quiz || quiz.scored) return false;
+ const phases = (activeExam === 'pre' ? ['paper','oral'] : ['mc','writing','oral']).filter(p => quiz.list.some(q => questionPhase(q) === p));
+ const next = phases[phases.indexOf(quiz.phase) + 1];
+ if (!next) { gradeMock(); return true; }
+ if (ask && !confirm(phaseText('confirm'))) return false;
+ quiz.phase = next; quiz.timeLeft = 600;
+ quiz.i = quiz.list.findIndex(q => questionPhase(q) === next);
+ startTimer(); renderQuestion(); return true;
 }
 
 function startTimer() {
@@ -1997,10 +2048,10 @@ function startTimer() {
     quiz.timeLeft--;
     updateTimerLabel();
     if (quiz.timeLeft % 15 === 0) saveMockProgress(); // 남은 시간 주기적 저장
-    if (quiz.timeLeft <= 0) { clearInterval(quiz.timer); toast(t('toast.timeUp')); gradeMock(); }
+    if (quiz.timeLeft <= 0) { clearInterval(quiz.timer); toast(t('toast.timeUp')); advanceExamPhase(false); }
   }, 1000);
 }
-function updateTimerLabel() { const m = Math.floor(quiz.timeLeft / 60), s = quiz.timeLeft % 60; $('quizTimer').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; }
+function updateTimerLabel() { const m = Math.floor(quiz.timeLeft / 60), s = quiz.timeLeft % 60; $('quizTimer').textContent = `${phaseText(quiz.phase)} ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; }
 
 /* 최근 회차에 나온 문항을 기억해 두고 다음 회차에서 뒤로 미룬다.
    이것이 없으면 회차마다 처음부터 무작위로 뽑으므로 금방 같은 문항이 다시 나온다.
@@ -2051,7 +2102,7 @@ function orderFor(i, q) {
   if (!quiz.order[i]) {
     const n = (q && q.choices) ? q.choices.length : 0;
     const seq = Array.from({ length: n }, (_, k) => k);
-    quiz.order[i] = isLabelChoices(q && q.choices) ? seq : shuffle(seq);
+    quiz.order[i] = (isTrialRun || isLabelChoices(q && q.choices)) ? seq : shuffle(seq);
   }
   return quiz.order[i];
 }
@@ -2140,8 +2191,9 @@ function renderQuestionNavigator() {
     if (quiz.flags && quiz.flags[i]) tags.push(t('nav.legendFlag'));
     btn.setAttribute('aria-label', t('nav.question', i + 1) + (tags.length ? ', ' + tags.join(', ') : ''));
     if (i === quiz.i) btn.setAttribute('aria-current', 'true');
+    btn.disabled = !phaseAllows(i);
     btn.addEventListener('click', () => {
-      quiz.i = i; renderQuestion();
+      if (!moveQuizTo(i)) return;
       if (navIsNarrow()) setNavCollapsed(true);   // 옮겼으면 문제가 바로 보여야 한다
       /* renderQuestion 안에서 답안지를 통째로 다시 그리므로 방금 누른 버튼이 사라진다.
          키보드만 쓰는 사람은 초점을 잃고 페이지 맨 위부터 다시 탭을 눌러야 한다.
@@ -2165,6 +2217,7 @@ function renderQuestionNavigator() {
         if (on) bub.classList.add('is-on');
         bub.setAttribute('aria-label', t('sheet.mark', i + 1, pos + 1));
         bub.setAttribute('aria-pressed', on ? 'true' : 'false');
+        bub.disabled = !phaseAllows(i);
         bub.addEventListener('click', () => markOnSheet(i, origIdx));
         bubbles.appendChild(bub);
       });
@@ -2263,6 +2316,7 @@ function placeSubmit() {
    무엇에 답했는지 알 수 없다. 같은 줄을 누른 보통의 경우에는 아무것도 움직이지 않는다. */
 function markOnSheet(i, origIdx) {
   if (!quiz || quiz.scored) return;
+  if (!phaseAllows(i)) return;
   quiz.i = i;
   quiz.answers[i] = origIdx;
   renderQuestion();
@@ -2463,7 +2517,7 @@ function renderQuestion() {
     const countOf = (ty) => quiz.list.filter((x) => x.type === ty).length;
     const doneOf = (ty) => quiz.list.slice(0, quiz.i + 1).filter((x) => x.type === ty).length;
     if (q.type === 'mc') $('examBanner').textContent = t('banner.mc', quiz.i + 1, countOf('mc'));
-    else if (q.type === 'writing') $('examBanner').textContent = t('banner.writing', doneOf('writing'), countOf('writing'));
+    else if (q.type === 'writing') $('examBanner').textContent = writingBanner(q, doneOf('writing'), countOf('writing'));
     else $('examBanner').textContent = t('banner.oral', doneOf('oral'), countOf('oral'));
   }
   renderQuestionNavigator();
@@ -2481,12 +2535,14 @@ function renderQuestion() {
   if (isWriting) {
     const ta = $('writeInput');
     const isOral = q.type === 'oral';
-    ta.placeholder = isOral ? t('write.phOral') : t('write.phWrite');
+    ta.placeholder = isOral ? t('write.phOral') : writingPlaceholder(q, 'write.phWrite');
     ta.value = quiz.text[q.id] || '';
     const meta = $('writeArea').querySelector('.write-area__meta');
     meta.style.display = isOral ? 'none' : '';
     $('writeCount').textContent = t('count.char', ta.value.length);
-    meta.classList.toggle('over', ta.value.length > 200);
+    meta.classList.toggle('over', !isPreWriting(q) && ta.value.length > 200);
+    const limitLabel = meta.querySelector('[data-i18n="writeCount.suffix"]');
+    if (limitLabel) limitLabel.hidden = isPreWriting(q);
     $('feedback').classList.add('hidden');
   } else {
     // A1: 보기 순서 셔플 — 화면 표시만 섞고, 저장·판정은 원본 인덱스 기준.
@@ -2579,10 +2635,10 @@ function onChoose(idx) {
 function nextQuestion() {
   if (!quiz || quiz.scored) return;   // 채점이 끝난 시험에서는 아무 일도 하지 않는다
   if (quiz.mode !== 'mock' && quiz.answers[quiz.i] === null) return;
-  if (quiz.i < quiz.list.length - 1) { quiz.i++; renderQuestion(); }
+  if (quiz.i < quiz.list.length - 1) { moveQuizTo(quiz.i + 1); }
   else { if (quiz.mode === 'mock') gradeMock(); else finishPractice(); }
 }
-function prevQuestion() { if (quiz.i > 0) { quiz.i--; renderQuestion(); } }
+function prevQuestion() { if (quiz.i > 0) moveQuizTo(quiz.i - 1); }
 
 function finishPractice() {
   clearPracticeSave(); // 끝까지 풀면 중간 저장 삭제
@@ -3277,7 +3333,7 @@ function wrongSelfCard(q) {
       <button type="button" class="wrong-del" title="${t('wrong.del')}" aria-label="${t('wrong.del')}">✕</button></div>
     ${qSpeakHtml(q)}
     <div class="review-item__q">${isOral ? oralQuestionHtml(q, false) : '✍️ ' + questionHtml(q, false)}</div>
-    ${isOral ? '' : `<textarea class="wrong-card__write" placeholder="${t('writing.draftPh')}"></textarea>`}
+    ${isOral ? '' : `<textarea class="wrong-card__write" placeholder="${writingPlaceholder(q, 'writing.draftPh')}"></textarea>`}
     ${isOral
       /* 구술 카드에는 '채점 자료가 없으니 적고 나서 스스로 매기라' 는 안내를 띄우지 않는다.
          구술은 원래 적는 칸이 없고 자동 채점이 있어 본 적도 없다 — 그 문구는 자료가
@@ -3360,7 +3416,7 @@ function wrongWriteCard(q) {
   el.innerHTML = `<div class="wrong-meta"><span class="wrong-meta__badges"></span>
       <button type="button" class="wrong-del" title="${t('wrong.del')}" aria-label="${t('wrong.del')}">✕</button></div>
     <div class="review-item__q">✍️ ${questionHtml(q, false)}</div>
-    <textarea class="wrong-card__write" placeholder="${t('writing.draftPh')}"></textarea>
+    <textarea class="wrong-card__write" placeholder="${writingPlaceholder(q, 'writing.draftPh')}"></textarea>
     <div class="writing-card__auto"></div>
     <div class="wrong-card__actions hidden"><button type="button" class="btn btn--ghost wrong-retry">${t('wrong.retry')}</button></div>
     ${q.guide ? `<button type="button" class="writing-card__guide-toggle">${t('guide.show')}</button>
@@ -3936,7 +3992,7 @@ function renderWriting() {
       ${hasListen(q) ? `<div class="listen-card">${listenCardHtml(q)}</div>` : ''}
       ${hasListen(q) ? '' : qSpeakHtml(q)}
       <div class="writing-card__q">${isOralMode ? oralQuestionHtml(q, false) : questionHtml(q, false)}</div>
-      ${isWriting ? `<textarea data-id="${q.id}" placeholder="${t('writing.draftPh')}">${drafts[q.id] || ''}</textarea>
+      ${isWriting ? `<textarea data-id="${q.id}" placeholder="${writingPlaceholder(q, 'writing.draftPh')}">${drafts[q.id] || ''}</textarea>
         <div class="writing-card__meta"><span class="writing-card__count">0${CHAR_UNIT[LANG] || '자'}</span></div>` : ''}
       ${canAuto ? '<div class="writing-card__auto"></div>' : ''}
       ${q.guide ? `<button class="writing-card__guide-toggle">${t('guide.show')}</button>
@@ -3946,7 +4002,7 @@ function renderWriting() {
       ${oralSelf}`;
     if (isWriting) {
       const ta = card.querySelector('textarea'); const cnt = card.querySelector('.writing-card__count');
-      const upd = () => { const n = ta.value.length; cnt.textContent = t('count.char', n); cnt.classList.toggle('over', n > 200); };
+      const upd = () => { const n = ta.value.length; cnt.textContent = t('count.char', n); cnt.classList.toggle('over', !isPreWriting(q) && n > 200); };
       ta.addEventListener('input', () => { upd(); const d = ls(ekey(K.drafts), {}); d[q.id] = ta.value; save(ekey(K.drafts), d); });
       upd();
     }
@@ -4219,11 +4275,12 @@ function wireEvents() {
   $('submitBtn').addEventListener('click', () => {
     if (!quiz) return;
     const left = quiz.list.reduce((n, q, i) => n + (isQuestionAnswered(i) ? 0 : 1), 0);
-    if (confirm(left ? t('confirm.submitN', left) : t('confirm.submit'))) gradeMock();
+    if (quiz.phase !== 'oral') advanceExamPhase(true);
+    else if (confirm(left ? t('confirm.submitN', left) : t('confirm.submit'))) gradeMock();
   });
   $('examStartBtn').addEventListener('click', () => requireMembership(startMockExam));
-  $('resumeBanner').addEventListener('click', () => requireMembership(resumeMock, { loadBank: true }));
-  $('examResumeBtn').addEventListener('click', () => requireMembership(resumeMock, { loadBank: true }));
+  $('resumeBanner').addEventListener('click', () => getMockSaveRaw()?.trial ? resumeMock() : requireMembership(resumeMock, { loadBank: true }));
+  $('examResumeBtn').addEventListener('click', () => getMockSaveRaw()?.trial ? resumeMock() : requireMembership(resumeMock, { loadBank: true }));
   $('practiceResume').addEventListener('click', () => requireMembership(resumePractice, { loadBank: true }));
   $('writeInput').addEventListener('input', onWriteInput);
 
